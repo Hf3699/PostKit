@@ -130,6 +130,7 @@ def api_generate_image(
 
 @router.post("/render")
 async def api_render_image(
+    user: dict = Depends(get_current_user),
     template: str = Form("center"),
     title: str = Form(""),
     description: str = Form(""),
