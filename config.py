@@ -1,0 +1,45 @@
+"""Application configuration loaded from environment variables."""
+import os
+from urllib.parse import urlparse
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Supabase (strip any trailing slash or accidental path from SUPABASE_URL)
+_raw_supa_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+_parsed_supa = urlparse(_raw_supa_url)
+SUPABASE_URL = (
+    f"{_parsed_supa.scheme}://{_parsed_supa.netloc}"
+    if _parsed_supa.scheme and _parsed_supa.netloc
+    else _raw_supa_url
+)
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+# AI
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+FREE_DAILY_AI_LIMIT = int(os.getenv("FREE_DAILY_AI_LIMIT", "1"))
+
+# Social Media - Meta
+META_APP_ID = os.getenv("META_APP_ID", "")
+META_APP_SECRET = os.getenv("META_APP_SECRET", "")
+META_REDIRECT_URI = os.getenv("META_REDIRECT_URI", "")
+META_GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v21.0")
+
+# Social Media - X (Twitter)
+TWITTER_CLIENT_ID = os.getenv("TWITTER_CLIENT_ID", "")
+TWITTER_CLIENT_SECRET = os.getenv("TWITTER_CLIENT_SECRET", "")
+TWITTER_REDIRECT_URI = os.getenv("TWITTER_REDIRECT_URI", "")
+
+# Stock Photos
+PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
+
+# Image Generation
+FONT_DIR = os.getenv("FONT_DIR", "/usr/share/fonts/truetype/dejavu")
+
+# Server
+HOST = os.getenv("HOST", "0.0.0.0")
+PORT = int(os.getenv("PORT", "8000"))
+CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")

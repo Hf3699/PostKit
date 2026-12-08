@@ -1,0 +1,152 @@
+"""Publish posts to connected social accounts — 1-click multi-platform posting with image upload."""
+import base64
+import uuid
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from auth import get_current_user, supabase
+from database import get_db
+from services import meta_publisher, twitter_publisher
+
+router = APIRouter(prefix="/api/publish", tags=["Publish"])
+
+STORAGE_BUCKET = "post-images"
+
+
+class PublishRequest(BaseModel):
+    caption: str = ""
+    account_ids: list[int]
+    image_url: str | None = None
+    image_base64: str | None = None
+
+
+def _upload_public_image(image_bytes: bytes, user_id: str) -> str:
+    """Upload image bytes to Supabase Storage public bucket and return a public HTTPS URL."""
+    if not supabase:
+        raise ValueError("Supabase Storage is not configured")
+
+    try:
+        buckets = supabase.storage.list_buckets()
+        if not any(getattr(b, "name", None) == STORAGE_BUCKET for b in buckets):
+            supabase.storage.create_bucket(STORAGE_BUCKET, options={"public": True})
+    except Exception:
+        pass  # bucket may already exist
+
+    path = f"{user_id}/{uuid.uuid4().hex}.png"
+    supabase.storage.from_(STORAGE_BUCKET).upload(
+        path,
+        image_bytes,
+        {"content-type": "image/png", "upsert": "true"},
+    )
+    return supabase.storage.from_(STORAGE_BUCKET).get_public_url(path)
+
+
+@router.post("/")
+def publish_post(
+    data: PublishRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Publish a post (text and/or image) to selected social accounts."""
+    if not data.account_ids:
+        raise HTTPException(400, "Select at least one account")
+    if not data.caption.strip() and not data.image_base64 and not data.image_url:
+        raise HTTPException(400, "Caption or image is required")
+
+    image_bytes: bytes | None = None
+    if data.image_base64:
+        try:
+            image_bytes = base64.b64decode(data.image_base64)
+        except Exception:
+            raise HTTPException(400, "Invalid image data")
+
+    placeholders = ", ".join(f":id_{i}" for i in range(len(data.account_ids)))
+    params = {"uid": user["id"]}
+    params.update({f"id_{i}": aid for i, aid in enumerate(data.account_ids)})
+
+    accounts = db.execute(
+        text(f"""
+            SELECT id, platform, account_name, platform_user_id, access_token, refresh_token
+            FROM social_accounts
+            WHERE user_id = :uid AND status = 'connected' AND id IN ({placeholders})
+        """),
+        params,
+    ).mappings().all()
+
+    if not accounts:
+        raise HTTPException(404, "No connected accounts found")
+
+    public_image_url = data.image_url
+    results = []
+
+    for account in accounts:
+        try:
+            platform = account["platform"]
+            token = account["access_token"]
+            pid = account["platform_user_id"]
+
+            if platform == "facebook":
+                post_id = meta_publisher.publish_to_page(
+                    pid, token, data.caption, image_bytes=image_bytes,
+                )
+                results.append({
+                    "platform": "facebook", "account": account["account_name"],
+                    "status": "posted", "post_id": post_id,
+                })
+
+            elif platform == "instagram":
+                if not public_image_url and image_bytes:
+                    public_image_url = _upload_public_image(image_bytes, user["id"])
+                if not public_image_url:
+                    results.append({
+                        "platform": "instagram", "account": account["account_name"],
+                        "status": "failed", "error": "Instagram requires an image",
+                    })
+                    continue
+                post_id = meta_publisher.publish_to_instagram(
+                    pid, token, data.caption, public_image_url,
+                )
+                results.append({
+                    "platform": "instagram", "account": account["account_name"],
+                    "status": "posted", "post_id": post_id,
+                })
+
+            elif platform == "twitter":
+                trimmed = data.caption[:280]
+                post_id = twitter_publisher.post_tweet(token, trimmed)
+                results.append({
+                    "platform": "twitter", "account": account["account_name"],
+                    "status": "posted", "post_id": post_id,
+                })
+
+        except Exception as e:
+            results.append({
+                "platform": account["platform"], "account": account["account_name"],
+                "status": "failed", "error": str(e),
+            })
+
+    for r in results:
+        db.execute(
+            text("""
+                INSERT INTO publish_log (user_id, platform, account_name, caption, status, external_post_id, error_message)
+                VALUES (:uid, :platform, :account, :caption, :status, :post_id, :error)
+            """),
+            {
+                "uid": user["id"], "platform": r["platform"], "account": r.get("account", ""),
+                "caption": data.caption[:500], "status": r["status"],
+                "post_id": r.get("post_id"), "error": r.get("error"),
+            },
+        )
+    db.commit()
+    return {"results": results}
+
+
+@router.get("/history")
+def publish_history(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Get publishing history for the current user."""
+    rows = db.execute(
+        text("SELECT * FROM publish_log WHERE user_id = :uid ORDER BY published_at DESC LIMIT 50"),
+        {"uid": user["id"]},
+    ).mappings().all()
+    return [dict(r) for r in rows]

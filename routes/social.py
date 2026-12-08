@@ -1,0 +1,202 @@
+"""Social account connection routes — Meta (Facebook/Instagram) and X (Twitter)."""
+import secrets
+from urllib.parse import urlencode
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from auth import get_current_user
+from database import get_db
+from services import meta_publisher, twitter_publisher
+
+router = APIRouter(prefix="/api/social", tags=["Social"])
+
+
+class ConnectMetaRequest(BaseModel):
+    code: str
+    state: str = ""
+
+
+class SelectedMetaAccount(BaseModel):
+    platform: str
+    account_name: str
+    platform_user_id: str
+    access_token: str
+
+
+class SaveSelectedMetaRequest(BaseModel):
+    accounts: list[SelectedMetaAccount]
+
+
+class ConnectTwitterRequest(BaseModel):
+    code: str
+    state: str
+
+
+# ─── Meta (Facebook/Instagram) ────────────────────────────
+@router.get("/meta/auth-url")
+def meta_auth_url(user: dict = Depends(get_current_user)):
+    """Get Meta OAuth URL to start Facebook/Instagram connection."""
+    state = f"{user['id']}_{secrets.token_urlsafe(16)}"
+    return {"url": meta_publisher.get_oauth_url(state), "state": state}
+
+
+@router.get("/meta/callback", response_class=HTMLResponse)
+def meta_callback(code: str = "", state: str = "", error: str = ""):
+    """OAuth redirect target from Meta — forwards code/state back to the mobile app."""
+    params = urlencode({"provider": "meta", "code": code, "state": state, "error": error})
+    deep_link = f"com.socialmarketing.app://social-callback?{params}"
+    return f"""<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Returning to PostKit…</title></head>
+  <body style="background:#131314;color:#E3E3E3;font-family:sans-serif;text-align:center;padding:48px;">
+    <h2>Connecting your account…</h2>
+    <p>If the app didn't open automatically, tap below:</p>
+    <a href="{deep_link}" style="display:inline-block;margin-top:16px;padding:12px 24px;background:#6C8EEF;color:#0A1429;border-radius:12px;text-decoration:none;font-weight:700;">Return to PostKit</a>
+    <script>window.location.replace("{deep_link}");</script>
+  </body>
+</html>"""
+
+
+@router.post("/meta/pages")
+def fetch_meta_pages(
+    data: ConnectMetaRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Exchange Meta OAuth code and return available Facebook Pages & linked Instagram accounts for selection."""
+    try:
+        short_token = meta_publisher.exchange_code_for_token(data.code)
+        long_token = meta_publisher.get_long_lived_token(short_token)
+        pages = meta_publisher.list_pages(long_token)
+    except Exception as e:
+        raise HTTPException(400, f"Meta connection failed: {e}")
+
+    available = []
+    for page in pages:
+        available.append({
+            "platform": "facebook",
+            "account_name": page["name"],
+            "platform_user_id": page["id"],
+            "access_token": page["access_token"],
+        })
+        ig_id = meta_publisher.get_linked_instagram_id(page["id"], page["access_token"])
+        if ig_id:
+            available.append({
+                "platform": "instagram",
+                "account_name": f"{page['name']} (IG)",
+                "platform_user_id": ig_id,
+                "access_token": page["access_token"],
+            })
+
+    return {"pages": available}
+
+
+@router.post("/meta/save-selected")
+def save_selected_meta(
+    data: SaveSelectedMetaRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Save only the Facebook/Instagram accounts the user ticked."""
+    saved = []
+    for acc in data.accounts:
+        db.execute(
+            text("""
+                INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, status)
+                VALUES (:uid, :platform, :name, :pid, :token, 'connected')
+                ON CONFLICT (user_id, platform, platform_user_id)
+                DO UPDATE SET access_token = :token, account_name = :name, status = 'connected'
+            """),
+            {
+                "uid": user["id"],
+                "platform": acc.platform,
+                "name": acc.account_name,
+                "pid": acc.platform_user_id,
+                "token": acc.access_token,
+            },
+        )
+        saved.append({"platform": acc.platform, "name": acc.account_name})
+    db.commit()
+    return {"connected": saved}
+
+
+@router.post("/meta/connect")
+def connect_meta(
+    data: ConnectMetaRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Backwards-compatible: exchange Meta OAuth code and save all pages."""
+    pages_resp = fetch_meta_pages(data, user)
+    items = [SelectedMetaAccount(**p) for p in pages_resp["pages"]]
+    return save_selected_meta(SaveSelectedMetaRequest(accounts=items), user, db)
+
+
+# ─── X (Twitter) ──────────────────────────────────────────
+@router.get("/twitter/auth-url")
+def twitter_auth_url(user: dict = Depends(get_current_user)):
+    """Get X OAuth URL to start Twitter connection."""
+    state = f"{user['id']}_{secrets.token_urlsafe(16)}"
+    return {"url": twitter_publisher.get_oauth_url(state), "state": state}
+
+
+@router.post("/twitter/connect")
+def connect_twitter(
+    data: ConnectTwitterRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Exchange X OAuth code and save the connected account."""
+    try:
+        tokens = twitter_publisher.exchange_code_for_token(data.code, data.state)
+        me = twitter_publisher.get_me(tokens["access_token"])
+    except Exception as e:
+        raise HTTPException(400, f"Twitter connection failed: {e}")
+
+    db.execute(
+        text("""
+            INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, refresh_token, status)
+            VALUES (:uid, 'twitter', :name, :pid, :token, :refresh, 'connected')
+            ON CONFLICT (user_id, platform, platform_user_id)
+            DO UPDATE SET access_token = :token, refresh_token = :refresh, account_name = :name, status = 'connected'
+        """),
+        {
+            "uid": user["id"], "name": f"@{me['username']}", "pid": me["id"],
+            "token": tokens["access_token"], "refresh": tokens.get("refresh_token", ""),
+        },
+    )
+    db.commit()
+    return {"platform": "twitter", "name": f"@{me['username']}"}
+
+
+# ─── Common ───────────────────────────────────────────────
+@router.get("/accounts")
+def list_accounts(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """List all connected social accounts."""
+    rows = db.execute(
+        text("""
+            SELECT id, platform, account_name, status, connected_at
+            FROM social_accounts
+            WHERE user_id = :uid AND status = 'connected'
+        """),
+        {"uid": user["id"]},
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+@router.delete("/accounts/{account_id}")
+def disconnect_account(
+    account_id: int,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Disconnect a social account."""
+    result = db.execute(
+        text("UPDATE social_accounts SET status = 'disconnected' WHERE id = :id AND user_id = :uid"),
+        {"id": account_id, "uid": user["id"]},
+    )
+    if result.rowcount == 0:
+        raise HTTPException(404, "Account not found")
+    db.commit()
+    return {"message": "Disconnected"}
