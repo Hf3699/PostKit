@@ -52,7 +52,7 @@ def meta_callback(code: str = "", state: str = "", error: str = ""):
   <head><meta charset="utf-8"><title>Returning to PostKit…</title></head>
   <body style="background:#131314;color:#E3E3E3;font-family:sans-serif;text-align:center;padding:48px;">
     <h2>Connecting your account…</h2>
-    <p>If the app didn't open automatically, tap below:</p>
+    <p>Tap below to return to PostKit and finish connecting your account.</p>
     <a href="{deep_link}" style="display:inline-block;margin-top:16px;padding:12px 24px;background:#6C8EEF;color:#0A1429;border-radius:12px;text-decoration:none;font-weight:700;">Return to PostKit</a>
     <script>
       history.replaceState(null, "", window.location.pathname);
