@@ -47,16 +47,19 @@ def meta_callback(code: str = "", state: str = "", error: str = ""):
     """OAuth redirect target from Meta — forwards code/state back to the mobile app."""
     params = urlencode({"provider": "meta", "code": code, "state": state, "error": error})
     deep_link = f"com.socialmarketing.app://social-callback?{params}"
-    return f"""<!doctype html>
+    return HTMLResponse(f"""<!doctype html>
 <html>
   <head><meta charset="utf-8"><title>Returning to PostKit…</title></head>
   <body style="background:#131314;color:#E3E3E3;font-family:sans-serif;text-align:center;padding:48px;">
     <h2>Connecting your account…</h2>
     <p>If the app didn't open automatically, tap below:</p>
     <a href="{deep_link}" style="display:inline-block;margin-top:16px;padding:12px 24px;background:#6C8EEF;color:#0A1429;border-radius:12px;text-decoration:none;font-weight:700;">Return to PostKit</a>
-    <script>window.location.replace("{deep_link}");</script>
+    <script>
+      history.replaceState(null, "", window.location.pathname);
+      window.location.replace("{deep_link}");
+    </script>
   </body>
-</html>"""
+</html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 @router.post("/meta/pages")
