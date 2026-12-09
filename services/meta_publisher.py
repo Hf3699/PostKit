@@ -58,9 +58,19 @@ def get_long_lived_token(short_lived_token: str) -> str:
 
 def list_pages(user_token: str) -> list[dict]:
     """List pages this user administers with their Page access tokens."""
-    resp = requests.get(f"{GRAPH_BASE}/me/accounts", params={"access_token": user_token})
-    resp.raise_for_status()
-    return resp.json().get("data", [])
+    params = {"access_token": user_token, "limit": 100}
+    pages, seen = [], set()
+    while True:
+        resp = requests.get(f"{GRAPH_BASE}/me/accounts", params=params, timeout=30)
+        resp.raise_for_status()
+        payload = resp.json()
+        pages.extend(payload.get("data", []))
+        paging = payload.get("paging", {})
+        cursor = paging.get("cursors", {}).get("after")
+        if not paging.get("next") or not cursor or cursor in seen:
+            return pages
+        seen.add(cursor)
+        params["after"] = cursor
 
 
 def get_linked_instagram_id(page_id: str, page_token: str) -> str | None:
