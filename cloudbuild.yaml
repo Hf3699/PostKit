@@ -1,0 +1,23 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - gcr.io/$PROJECT_ID/github.com/hf3699/postkit:$COMMIT_SHA
+      - .
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - gcr.io/$PROJECT_ID/github.com/hf3699/postkit:$COMMIT_SHA
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - postkit
+      - --image=gcr.io/$PROJECT_ID/github.com/hf3699/postkit:$COMMIT_SHA
+      - --region=us-central1
+      - --platform=managed
+      - --quiet
+options:
+  logging: CLOUD_LOGGING_ONLY
