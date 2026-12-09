@@ -134,7 +134,8 @@ def list_posts(
         rows = db.execute(
             text(f"""
                 SELECT {cols} FROM posts
-                WHERE user_id = :uid AND status = :status
+                WHERE user_id = :uid
+                  AND (status = :status OR (:status = 'published' AND status = 'partial'))
                 ORDER BY created_at DESC
                 LIMIT :limit
             """),

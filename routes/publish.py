@@ -1,5 +1,6 @@
 """Publish posts to connected social accounts — 1-click multi-platform posting with image upload."""
 import base64
+import json
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -17,6 +18,7 @@ STORAGE_BUCKET = "post-images"
 class PublishRequest(BaseModel):
     caption: str = ""
     account_ids: list[int]
+    post_id: int | None = None
     image_url: str | None = None
     image_base64: str | None = None
 
@@ -138,6 +140,37 @@ def publish_post(
                 "post_id": r.get("post_id"), "error": r.get("error"),
             },
         )
+
+    if data.post_id is not None:
+        posted = sum(r["status"] == "posted" for r in results)
+        status = "published" if posted == len(results) else "partial" if posted else "failed"
+        result = db.execute(
+            text("""
+                UPDATE posts
+                SET status = :status,
+                    published_at = CASE WHEN :posted > 0 THEN NOW() ELSE published_at END,
+                    caption = :caption,
+                    target_accounts = CAST(:accounts AS JSONB),
+                    publish_results = CAST(:results AS JSONB),
+                    image_base64 = COALESCE(:image_base64, image_base64),
+                    image_url = COALESCE(:image_url, image_url)
+                WHERE id = :post_id AND user_id = :uid
+            """),
+            {
+                "status": status,
+                "posted": posted,
+                "caption": data.caption,
+                "accounts": json.dumps(data.account_ids),
+                "results": json.dumps(results),
+                "image_base64": data.image_base64,
+                "image_url": data.image_url,
+                "post_id": data.post_id,
+                "uid": user["id"],
+            },
+        )
+        if result.rowcount == 0:
+            db.rollback()
+            raise HTTPException(404, "Post not found")
     db.commit()
     return {"results": results}
 

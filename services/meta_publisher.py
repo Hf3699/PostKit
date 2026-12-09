@@ -12,6 +12,7 @@ GRAPH_BASE = f"https://graph.facebook.com/{META_GRAPH_VERSION}"
 
 SCOPES = [
     "pages_show_list",
+    "business_management",
     "pages_read_engagement",
     "pages_read_user_content",
     "pages_manage_posts",
