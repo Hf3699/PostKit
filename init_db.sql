@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS social_accounts (
     connected_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(user_id, platform, platform_user_id)
 );
+ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS metrics_access_token TEXT;
 
 -- User templates (starter + custom)
 CREATE TABLE IF NOT EXISTS user_templates (
@@ -108,6 +109,9 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_by_platform JSONB DEFAULT '{}';
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_errors JSONB DEFAULT '{}';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count_by_platform JSONB DEFAULT '{}';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_errors JSONB DEFAULT '{}';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS latest_comments_cache JSONB DEFAULT '[]';
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_base64 TEXT;
 
 -- Publishing history log

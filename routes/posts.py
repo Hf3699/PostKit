@@ -1,5 +1,6 @@
 """Posts routes — list (Scheduled / Published / Drafts) with likes & latest comments, create, schedule, delete."""
 import json
+import logging
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -9,6 +10,7 @@ from auth import get_current_user
 from database import get_db
 
 router = APIRouter(prefix="/api/posts", tags=["Posts"])
+logger = logging.getLogger(__name__)
 
 
 class PostCreateRequest(BaseModel):
@@ -29,6 +31,11 @@ class ScheduleRequest(BaseModel):
 def _attach_comments_and_likes(db: Session, user_id: str, rows: list[dict]) -> list[dict]:
     if not rows:
         return []
+    accounts = db.execute(text("""
+        SELECT id, platform, account_name, access_token, metrics_access_token
+        FROM social_accounts WHERE user_id = :uid AND status = 'connected'
+    """), {"uid": user_id}).mappings().all()
+    accounts_by_id = {int(a["id"]): a for a in accounts}
     post_ids = [r["id"] for r in rows]
     placeholders = ", ".join(f":pid_{i}" for i in range(len(post_ids)))
     params = {"uid": user_id}
@@ -60,16 +67,72 @@ def _attach_comments_and_likes(db: Session, user_id: str, rows: list[dict]) -> l
     out = []
     for r in rows:
         item = dict(r)
-        likes = item.get("likes_by_platform") or {}
-        if isinstance(likes, str):
-            likes = json.loads(likes)
-        errors = item.get("likes_errors") or {}
-        if isinstance(errors, str):
-            errors = json.loads(errors)
+        def as_json(value, default):
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except (TypeError, ValueError):
+                    return default
+            return value if isinstance(value, type(default)) else default
+
+        likes = as_json(item.get("likes_by_platform"), {})
+        errors = as_json(item.get("likes_errors"), {})
+        comment_counts = as_json(item.get("comments_count_by_platform"), {})
+        comment_errors = as_json(item.get("comments_errors"), {})
+        latest = as_json(item.get("latest_comments_cache"), [])
+        results = as_json(item.get("publish_results"), [])
+        refreshed_platforms = set()
+        for result in results:
+            if result.get("status") != "posted" or result.get("platform") not in ("facebook", "instagram"):
+                continue
+            account = accounts_by_id.get(int(result["account_id"])) if result.get("account_id") else None
+            if account is None:
+                account = next((a for a in accounts if a["platform"] == result.get("platform") and a["account_name"] == result.get("account")), None)
+            if account is None:
+                message = "Reconnect this account to refresh its metrics."
+                errors[result["platform"]] = message
+                comment_errors[result["platform"]] = message
+                continue
+            try:
+                from services.meta_publisher import fetch_post_metrics
+                token = account["metrics_access_token"] if result["platform"] == "instagram" else account["access_token"]
+                if not token:
+                    raise ValueError("Reconnect this Instagram account to refresh its metrics.")
+                metrics = fetch_post_metrics(str(result["post_id"]), token, result["platform"])
+                if metrics["likes"] is None or metrics["comments"] is None:
+                    raise ValueError("Meta returned no count fields for this post.")
+                if result["platform"] not in refreshed_platforms:
+                    likes[result["platform"]] = 0
+                    comment_counts[result["platform"]] = 0
+                    latest = [c for c in latest if c.get("platform") != result["platform"]]
+                    refreshed_platforms.add(result["platform"])
+                likes[result["platform"]] += int(metrics["likes"])
+                comment_counts[result["platform"]] += int(metrics["comments"])
+                latest = [*latest, *metrics["latest_comments"]]
+                errors.pop(result["platform"], None)
+                comment_errors.pop(result["platform"], None)
+            except Exception as exc:
+                logger.warning("Meta metrics refresh failed user=%s post=%s platform=%s error=%s", user_id, item["id"], result["platform"], exc)
+                errors[result["platform"]] = str(exc)
+                comment_errors[result["platform"]] = str(exc)
+        latest = sorted(latest, key=lambda c: c.get("created_at") or "", reverse=True)[:3]
         item["likes_by_platform"] = likes
         item["likes_errors"] = errors
-        item["latest_comments"] = comments_by_post.get(item["id"], [])
+        item["comments_count_by_platform"] = comment_counts
+        item["comments_errors"] = comment_errors
+        item["latest_comments"] = latest or comments_by_post.get(item["id"], [])
+        db.execute(text("""
+            UPDATE posts SET likes_by_platform = CAST(:likes AS JSONB),
+                likes_errors = CAST(:errors AS JSONB),
+                comments_count_by_platform = CAST(:comment_counts AS JSONB),
+                comments_errors = CAST(:comment_errors AS JSONB),
+                latest_comments_cache = CAST(:latest AS JSONB)
+            WHERE id = :id AND user_id = :uid
+        """), {"likes": json.dumps(likes), "errors": json.dumps(errors),
+               "comment_counts": json.dumps(comment_counts), "comment_errors": json.dumps(comment_errors),
+               "latest": json.dumps(latest), "id": item["id"], "uid": user_id})
         out.append(item)
+    db.commit()
     return out
 
 
@@ -110,7 +173,8 @@ def list_posts(
     cols = """
         id, brief, kind, template, title, caption, image_url, image_base64, status,
         scheduled_at, published_at, created_at, target_accounts,
-        publish_results, likes_by_platform, likes_errors
+        publish_results, likes_by_platform, likes_errors,
+        comments_count_by_platform, comments_errors, latest_comments_cache
     """
     if status == "all":
         rows = db.execute(

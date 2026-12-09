@@ -93,7 +93,7 @@ def publish_post(
                     pid, token, data.caption, image_bytes=image_bytes,
                 )
                 results.append({
-                    "platform": "facebook", "account": account["account_name"],
+                    "platform": "facebook", "account": account["account_name"], "account_id": account["id"],
                     "status": "posted", "post_id": post_id,
                 })
 
@@ -110,7 +110,7 @@ def publish_post(
                     pid, token, data.caption, public_image_url,
                 )
                 results.append({
-                    "platform": "instagram", "account": account["account_name"],
+                    "platform": "instagram", "account": account["account_name"], "account_id": account["id"],
                     "status": "posted", "post_id": post_id,
                 })
 
@@ -118,7 +118,7 @@ def publish_post(
                 trimmed = data.caption[:280]
                 post_id = twitter_publisher.post_tweet(token, trimmed)
                 results.append({
-                    "platform": "twitter", "account": account["account_name"],
+                    "platform": "twitter", "account": account["account_name"], "account_id": account["id"],
                     "status": "posted", "post_id": post_id,
                 })
 

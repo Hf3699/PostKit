@@ -34,7 +34,19 @@ def run_migrations() -> None:
             "ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_errors JSONB DEFAULT '{}'"
         ))
         connection.execute(text(
+            "ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count_by_platform JSONB DEFAULT '{}'"
+        ))
+        connection.execute(text(
+            "ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_errors JSONB DEFAULT '{}'"
+        ))
+        connection.execute(text(
+            "ALTER TABLE posts ADD COLUMN IF NOT EXISTS latest_comments_cache JSONB DEFAULT '[]'"
+        ))
+        connection.execute(text(
             "ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_base64 TEXT"
+        ))
+        connection.execute(text(
+            "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS metrics_access_token TEXT"
         ))
 
 

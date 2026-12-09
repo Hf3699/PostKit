@@ -79,7 +79,8 @@ def home_summary(user: dict = Depends(get_current_user), db: Session = Depends(g
     rows = db.execute(text("""
         SELECT id, brief, kind, template, title, caption, image_url, image_base64,
                status, scheduled_at, published_at, created_at, target_accounts,
-               publish_results, likes_by_platform, likes_errors
+               publish_results, likes_by_platform, likes_errors,
+               comments_count_by_platform, comments_errors, latest_comments_cache
         FROM posts WHERE user_id = :uid
         ORDER BY created_at DESC LIMIT 5
     """), {"uid": user["id"]}).mappings().all()

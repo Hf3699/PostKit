@@ -136,7 +136,7 @@ def _composite_image_layers(canvas: Image.Image, layers: list[dict]) -> Image.Im
     for layer in layers:
         if not isinstance(layer, dict):
             continue
-        if layer.get("type") != "image" or not layer.get("visible", True):
+        if layer.get("type") not in ("image", "photo") or not layer.get("visible", True):
             continue
         try:
             raw = base64.b64decode(layer["image_base64"], validate=True)
@@ -144,6 +144,23 @@ def _composite_image_layers(canvas: Image.Image, layers: list[dict]) -> Image.Im
                 continue
             with Image.open(io.BytesIO(raw)) as source:
                 image = ImageOps.exif_transpose(source).convert("RGBA")
+            image = image.rotate(-int(layer.get("crop_rotation", 0)) % 360, expand=True)
+            if layer.get("crop_flip_h"):
+                image = ImageOps.mirror(image)
+            crop = layer.get("crop") or {}
+            left = max(0, min(image.width - 1, round(float(crop.get("left", 0)) * image.width)))
+            top = max(0, min(image.height - 1, round(float(crop.get("top", 0)) * image.height)))
+            right = max(left + 1, min(image.width, round(float(crop.get("right", 1)) * image.width)))
+            bottom = max(top + 1, min(image.height, round(float(crop.get("bottom", 1)) * image.height)))
+            image = image.crop((left, top, right, bottom))
+            zoom = max(1, min(5, float(layer.get("image_zoom", 1))))
+            if zoom > 1:
+                offset_x = max(-(zoom - 1) / 2, min((zoom - 1) / 2, float(layer.get("image_offset_x", 0))))
+                offset_y = max(-(zoom - 1) / 2, min((zoom - 1) / 2, float(layer.get("image_offset_y", 0))))
+                crop_w, crop_h = image.width / zoom, image.height / zoom
+                center_x = max(crop_w / 2, min(image.width - crop_w / 2, image.width * (0.5 - offset_x)))
+                center_y = max(crop_h / 2, min(image.height - crop_h / 2, image.height * (0.5 - offset_y)))
+                image = image.crop((round(center_x - crop_w / 2), round(center_y - crop_h / 2), round(center_x + crop_w / 2), round(center_y + crop_h / 2)))
             x = int(float(layer.get("x", 0)) * width)
             y = int(float(layer.get("y", 0)) * height)
             target = (

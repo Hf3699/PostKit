@@ -23,6 +23,7 @@ class SelectedMetaAccount(BaseModel):
     account_name: str
     platform_user_id: str
     access_token: str
+    metrics_access_token: str | None = None
 
 
 class SaveSelectedMetaRequest(BaseModel):
@@ -90,6 +91,7 @@ def fetch_meta_pages(
                 "account_name": f"{page['name']} (IG)",
                 "platform_user_id": ig_id,
                 "access_token": page["access_token"],
+                "metrics_access_token": long_token,
             })
 
     return {"pages": available}
@@ -106,10 +108,10 @@ def save_selected_meta(
     for acc in data.accounts:
         db.execute(
             text("""
-                INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, status)
-                VALUES (:uid, :platform, :name, :pid, :token, 'connected')
+                INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, metrics_access_token, status)
+                VALUES (:uid, :platform, :name, :pid, :token, :metrics_token, 'connected')
                 ON CONFLICT (user_id, platform, platform_user_id)
-                DO UPDATE SET access_token = :token, account_name = :name, status = 'connected'
+                DO UPDATE SET access_token = :token, metrics_access_token = :metrics_token, account_name = :name, status = 'connected'
             """),
             {
                 "uid": user["id"],
@@ -117,6 +119,7 @@ def save_selected_meta(
                 "name": acc.account_name,
                 "pid": acc.platform_user_id,
                 "token": acc.access_token,
+                "metrics_token": acc.metrics_access_token,
             },
         )
         saved.append({"platform": acc.platform, "name": acc.account_name})
