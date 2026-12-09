@@ -56,6 +56,7 @@ def meta_callback(code: str = "", state: str = "", error: str = ""):
     <a href="{deep_link}" style="display:inline-block;margin-top:16px;padding:12px 24px;background:#6C8EEF;color:#0A1429;border-radius:12px;text-decoration:none;font-weight:700;">Return to PostKit</a>
     <script>
       history.replaceState(null, "", window.location.pathname);
+      window.location.replace({deep_link!r});
     </script>
   </body>
 </html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
