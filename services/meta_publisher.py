@@ -31,7 +31,7 @@ def get_oauth_url(state: str) -> str:
     return (
         f"https://www.facebook.com/{META_GRAPH_VERSION}/dialog/oauth"
         f"?client_id={META_APP_ID}&redirect_uri={META_REDIRECT_URI}"
-        f"&state={state}&scope={scope_str}"
+        f"&state={state}&scope={scope_str}&auth_type=rerequest"
     )
 
 
