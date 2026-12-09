@@ -5,10 +5,12 @@ Extracted from BusinessGPT meta_service.py — standalone, no ORM dependencies.
 Required env vars: META_APP_ID, META_APP_SECRET, META_REDIRECT_URI, META_GRAPH_VERSION
 """
 import requests
+import logging
 from urllib.parse import urlparse
 from config import META_APP_ID, META_APP_SECRET, META_REDIRECT_URI, META_GRAPH_VERSION
 
 GRAPH_BASE = f"https://graph.facebook.com/{META_GRAPH_VERSION}"
+logger = logging.getLogger(__name__)
 
 SCOPES = [
     "pages_show_list",
@@ -57,21 +59,57 @@ def get_long_lived_token(short_lived_token: str) -> str:
     return resp.json()["access_token"]
 
 
-def list_pages(user_token: str) -> list[dict]:
-    """List pages this user administers with their Page access tokens."""
-    params = {"access_token": user_token, "limit": 100}
-    pages, seen = [], set()
+def _graph_list(path: str, user_token: str, fields: str = "id,name,access_token,tasks") -> list[dict]:
+    params = {"access_token": user_token, "fields": fields, "limit": 100}
+    items, seen = [], set()
     while True:
-        resp = requests.get(f"{GRAPH_BASE}/me/accounts", params=params, timeout=30)
-        resp.raise_for_status()
-        payload = resp.json()
-        pages.extend(payload.get("data", []))
+        resp = requests.get(f"{GRAPH_BASE}/{path}", params=params, timeout=30)
+        payload = _graph_json(resp)
+        items.extend(payload.get("data", []))
         paging = payload.get("paging", {})
         cursor = paging.get("cursors", {}).get("after")
         if not paging.get("next") or not cursor or cursor in seen:
-            return pages
+            return items
         seen.add(cursor)
         params["after"] = cursor
+
+
+def list_pages(user_token: str) -> list[dict]:
+    """List Pages available directly or through the user's business portfolios."""
+    pages = _graph_list("me/accounts", user_token)
+    page_ids = {str(page["id"]) for page in pages}
+
+    try:
+        businesses = _graph_list("me/businesses", user_token, fields="id")
+    except Exception as e:
+        logger.warning("Meta business Page lookup unavailable (%s)", type(e).__name__)
+        return pages
+
+    for business in businesses:
+        for edge in ("owned_pages", "client_pages"):
+            try:
+                business_pages = _graph_list(
+                    f"{business['id']}/{edge}", user_token,
+                )
+                for page in business_pages:
+                    page_id = str(page.get("id", ""))
+                    if page_id and page_id not in page_ids:
+                        if not page.get("access_token"):
+                            token_data = _graph_json(requests.get(
+                                f"{GRAPH_BASE}/{page_id}",
+                                params={"fields": "id,name,access_token", "access_token": user_token},
+                                timeout=30,
+                            ))
+                            page.update(token_data)
+                        if page.get("access_token"):
+                            pages.append(page)
+                            page_ids.add(page_id)
+            except Exception as e:
+                logger.warning(
+                    "Meta %s lookup failed for business %s (%s)",
+                    edge, business.get("id"), type(e).__name__,
+                )
+    return pages
 
 
 def get_linked_instagram_id(page_id: str, page_token: str) -> str | None:
