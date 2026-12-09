@@ -141,36 +141,67 @@ def publish_post(
             },
         )
 
-    if data.post_id is not None:
-        posted = sum(r["status"] == "posted" for r in results)
-        status = "published" if posted == len(results) else "partial" if posted else "failed"
-        result = db.execute(
+    posted = sum(r["status"] == "posted" for r in results)
+    status = "published" if posted == len(results) else "partial" if posted else "failed"
+    result = db.execute(
+        text("""
+            UPDATE posts
+            SET status = :status,
+                published_at = CASE WHEN :posted > 0 THEN NOW() ELSE published_at END,
+                caption = :caption,
+                target_accounts = CAST(:accounts AS JSONB),
+                publish_results = CAST(:results AS JSONB),
+                image_base64 = COALESCE(:image_base64, image_base64),
+                image_url = COALESCE(:image_url, image_url)
+            -- shortcut: caption matching can collide, pass post_id to remove ambiguity.
+            WHERE id = COALESCE(
+                :post_id,
+                (SELECT id FROM posts
+                 WHERE user_id = :uid AND status = 'draft'
+                   AND :caption <> '' AND caption = :caption
+                 ORDER BY created_at DESC LIMIT 1)
+            ) AND user_id = :uid
+        """),
+        {
+            "status": status,
+            "posted": posted,
+            "caption": data.caption,
+            "accounts": json.dumps(data.account_ids),
+            "results": json.dumps(results),
+            "image_base64": data.image_base64,
+            "image_url": data.image_url,
+            "post_id": data.post_id,
+            "uid": user["id"],
+        },
+    )
+    if result.rowcount == 0 and data.post_id is not None:
+        db.rollback()
+        raise HTTPException(404, "Post not found")
+    if result.rowcount == 0:
+        db.execute(
             text("""
-                UPDATE posts
-                SET status = :status,
-                    published_at = CASE WHEN :posted > 0 THEN NOW() ELSE published_at END,
-                    caption = :caption,
-                    target_accounts = CAST(:accounts AS JSONB),
-                    publish_results = CAST(:results AS JSONB),
-                    image_base64 = COALESCE(:image_base64, image_base64),
-                    image_url = COALESCE(:image_url, image_url)
-                WHERE id = :post_id AND user_id = :uid
+                INSERT INTO posts (
+                    user_id, kind, title, caption, image_base64, image_url,
+                    target_accounts, publish_results, status, published_at
+                ) VALUES (
+                    :uid, :kind, :title, :caption, :image_base64, :image_url,
+                    CAST(:accounts AS JSONB), CAST(:results AS JSONB), :status,
+                    CASE WHEN :posted > 0 THEN NOW() ELSE NULL END
+                )
             """),
             {
-                "status": status,
-                "posted": posted,
+                "uid": user["id"],
+                "kind": "image" if data.image_base64 or data.image_url else "text",
+                "title": data.caption[:80] or "Published post",
                 "caption": data.caption,
-                "accounts": json.dumps(data.account_ids),
-                "results": json.dumps(results),
                 "image_base64": data.image_base64,
                 "image_url": data.image_url,
-                "post_id": data.post_id,
-                "uid": user["id"],
+                "accounts": json.dumps(data.account_ids),
+                "results": json.dumps(results),
+                "status": status,
+                "posted": posted,
             },
         )
-        if result.rowcount == 0:
-            db.rollback()
-            raise HTTPException(404, "Post not found")
     db.commit()
     return {"results": results}
 
