@@ -26,13 +26,6 @@ class ScheduleRequest(BaseModel):
     platform_settings: dict = {}
 
 
-def _ensure_engagement_columns(db: Session) -> None:
-    db.execute(text("ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_by_platform JSONB DEFAULT '{}'"))
-    db.execute(text("ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_errors JSONB DEFAULT '{}'"))
-    db.execute(text("ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_base64 TEXT"))
-    db.commit()
-
-
 def _attach_comments_and_likes(db: Session, user_id: str, rows: list[dict]) -> list[dict]:
     if not rows:
         return []
@@ -114,7 +107,6 @@ def list_posts(
     db: Session = Depends(get_db),
 ):
     """List user's posts with likes_by_platform and up to 3 latest comments."""
-    _ensure_engagement_columns(db)
     cols = """
         id, brief, kind, template, title, caption, image_url, image_base64, status,
         scheduled_at, published_at, created_at, target_accounts,
@@ -190,7 +182,6 @@ def update_post_image(
     db: Session = Depends(get_db),
 ):
     """Persist the user's selected image_base64 onto a post."""
-    _ensure_engagement_columns(db)
     result = db.execute(
         text("UPDATE posts SET image_base64 = :img WHERE id = :id AND user_id = :uid"),
         {"img": data.image_base64, "id": post_id, "uid": user["id"]},

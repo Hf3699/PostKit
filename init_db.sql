@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     custom_daily_limit INT,                   -- NULL = use server default
     auto_reply_enabled BOOLEAN DEFAULT FALSE, -- Inbox AI auto-reply toggle
     onboarding_completed BOOLEAN DEFAULT FALSE,
+    onboarding_skipped BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -52,6 +53,8 @@ CREATE TABLE IF NOT EXISTS brands (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+ALTER TABLE user_templates ADD COLUMN IF NOT EXISTS design_data JSONB DEFAULT '{}';
+ALTER TABLE user_templates ADD COLUMN IF NOT EXISTS preview_image TEXT;
 
 -- Connected social accounts
 CREATE TABLE IF NOT EXISTS social_accounts (
@@ -103,6 +106,9 @@ CREATE TABLE IF NOT EXISTS posts (
     published_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_by_platform JSONB DEFAULT '{}';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_errors JSONB DEFAULT '{}';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_base64 TEXT;
 
 -- Publishing history log
 CREATE TABLE IF NOT EXISTS publish_log (

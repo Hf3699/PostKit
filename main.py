@@ -3,16 +3,27 @@ Social Marketing App — FastAPI Backend
 AI-powered social media marketing: caption generation, template images,
 multi-platform publishing, inbox comments, scheduling & daily AI quota.
 """
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from config import CORS_ORIGINS, HOST, PORT
+from database import run_migrations
 from routes import design, social, publish, brand, user, assistant, inbox, templates, posts
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    run_migrations()
+    yield
+
 
 app = FastAPI(
     title="Social Marketing API",
     description="AI-powered social media marketing — caption generation, template-based images, multi-platform publishing",
     version="1.1.0",
+    lifespan=lifespan,
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,

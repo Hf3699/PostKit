@@ -142,6 +142,8 @@ async def api_render_image(
 ):
     """Render a final image with provided copy, brand settings, and photo."""
     brand = json.loads(brand_json)
+    if "image_layers" not in brand and isinstance(brand.get("design_data"), dict):
+        brand["image_layers"] = brand["design_data"].get("layers", [])
     copy = {
         "title": title,
         "description": description,

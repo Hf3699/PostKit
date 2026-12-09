@@ -5,10 +5,12 @@ Extracted from BusinessGPT marketing_design_renderer.py — standalone, zero com
 Supports 5 templates: news, center, split, overlay, offer
 Supports branding: colors, fonts (3 roles), logo, text effects (shadow, stroke, glow)
 """
+import base64
+import binascii
 import io
 import os
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 TEMPLATES = [
     {"id": "news", "name": "News headline", "description": "Large rounded photo, bold headline and short description"},
@@ -122,6 +124,74 @@ def _text(draw, value, box, color, style, max_size, min_size=20, bold=False,
                 )
             return
     raise ValueError("The text is too long for this template. Shorten the title or description.")
+
+
+def _composite_image_layers(canvas: Image.Image, layers: list[dict]) -> Image.Image:
+    """Composite versioned editor image layers with alpha-based outline/shadow."""
+    canvas = canvas.convert("RGBA")
+    if not isinstance(layers, list):
+        return canvas
+    width, height = canvas.size
+    scale = min(width, height) / 300
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        if layer.get("type") != "image" or not layer.get("visible", True):
+            continue
+        try:
+            raw = base64.b64decode(layer["image_base64"], validate=True)
+            if not raw or len(raw) > 10 * 1024 * 1024:
+                continue
+            with Image.open(io.BytesIO(raw)) as source:
+                image = ImageOps.exif_transpose(source).convert("RGBA")
+            x = int(float(layer.get("x", 0)) * width)
+            y = int(float(layer.get("y", 0)) * height)
+            target = (
+                max(1, min(width * 2, int(float(layer.get("width", .5)) * width))),
+                max(1, min(height * 2, int(float(layer.get("height", .5)) * height))),
+            )
+            image = ImageOps.fit(image, target, method=Image.Resampling.LANCZOS)
+            image = image.rotate(-float(layer.get("rotation", 0)), expand=True,
+                                 resample=Image.Resampling.BICUBIC)
+            alpha = image.getchannel("A").point(
+                lambda value: round(value * max(0, min(1, float(layer.get("opacity", 1)))))
+            )
+            image.putalpha(alpha)
+            center_x, center_y = x + target[0] // 2, y + target[1] // 2
+            left, top = center_x - image.width // 2, center_y - image.height // 2
+
+            shadow = layer.get("shadow") or {}
+            blur = max(0, min(100, round(float(shadow.get("blur", 0)) * scale)))
+            shadow_alpha = max(0, min(1, float(shadow.get("opacity", 0))))
+            if blur and shadow_alpha:
+                mask = Image.new("L", canvas.size, 0)
+                mask.paste(image.getchannel("A"), (
+                    left + round(float(shadow.get("offset_x", 0)) * scale),
+                    top + round(float(shadow.get("offset_y", 0)) * scale),
+                ))
+                mask = mask.filter(ImageFilter.GaussianBlur(blur))
+                color = ImageColor.getrgb(shadow.get("color", "#000000"))
+                shade = Image.new("RGBA", canvas.size, (*color[:3], 0))
+                shade.putalpha(mask.point(lambda value: round(value * shadow_alpha)))
+                canvas = Image.alpha_composite(canvas, shade)
+
+            stroke = layer.get("stroke") or {}
+            stroke_width = max(0, min(50, round(float(stroke.get("width", 0)) * scale)))
+            if stroke_width:
+                radius = stroke_width * 2 + 1
+                dilated = image.getchannel("A").filter(ImageFilter.MaxFilter(radius))
+                outline = ImageChops.subtract(dilated, image.getchannel("A"))
+                color = ImageColor.getrgb(stroke.get("color", "#FFFFFF"))
+                border = Image.new("RGBA", image.size, (*color[:3], 0))
+                stroke_opacity = max(0, min(1, float(stroke.get("opacity", 1))))
+                border.putalpha(
+                    outline.point(lambda value: round(value * stroke_opacity))
+                )
+                canvas.alpha_composite(border, (left - stroke_width, top - stroke_width))
+            canvas.alpha_composite(image, (left, top))
+        except (KeyError, ValueError, TypeError, OSError, binascii.Error):
+            continue
+    return canvas
 
 
 def render(template: str, brand: dict, copy: dict,
@@ -306,6 +376,7 @@ def render(template: str, brand: dict, copy: dict,
     paint(draw, footer_text, (pad + 120, footer_y, w - 2 * (pad + 120), 45), fg,
           brand.get("detail_font") or style, 22, 16, False, True, 1)
 
+    canvas = _composite_image_layers(canvas, brand.get("image_layers", []))
     out = io.BytesIO()
     canvas.save(out, "PNG", optimize=True)
     return out.getvalue()
