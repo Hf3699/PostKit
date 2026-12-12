@@ -1,5 +1,7 @@
 steps:
   - name: gcr.io/cloud-builders/docker
+    # Keep the build context limited to the Python service after the repo split.
+    dir: backend
     args:
       - build
       - -t
