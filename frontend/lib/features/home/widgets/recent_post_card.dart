@@ -32,6 +32,8 @@ class _RecentPostCardState extends State<RecentPostCard> {
         return Icons.camera_alt_outlined;
       case 'facebook':
         return Icons.facebook_rounded;
+      case 'linkedin':
+        return Icons.business_center_rounded;
       case 'tiktok':
         return Icons.music_note_rounded;
       case 'twitter':

@@ -371,6 +371,22 @@ class ApiClient {
     return Map<String, dynamic>.from(resp.data);
   }
 
+  Future<Map<String, dynamic>> getLinkedInAuthUrl() async {
+    final resp = await _dio.get('/api/social/linkedin/auth-url');
+    return Map<String, dynamic>.from(resp.data);
+  }
+
+  Future<Map<String, dynamic>> connectLinkedIn({
+    required String code,
+    required String state,
+  }) async {
+    final resp = await _dio.post(
+      '/api/social/linkedin/connect',
+      data: {'code': code, 'state': state},
+    );
+    return Map<String, dynamic>.from(resp.data);
+  }
+
   Future<void> disconnectAccount(int accountId) async {
     await _dio.delete('/api/social/accounts/$accountId');
   }

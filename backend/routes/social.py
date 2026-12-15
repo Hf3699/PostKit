@@ -1,4 +1,5 @@
-"""Social account connection routes — Meta (Facebook/Instagram) and X (Twitter)."""
+"""Social account connection routes — Meta (Facebook/Instagram), X (Twitter) and LinkedIn."""
+import html
 import secrets
 from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from services import meta_publisher, twitter_publisher
+from services import meta_publisher, twitter_publisher, linkedin_publisher
 
 router = APIRouter(prefix="/api/social", tags=["Social"])
 
@@ -31,6 +32,11 @@ class SaveSelectedMetaRequest(BaseModel):
 
 
 class ConnectTwitterRequest(BaseModel):
+    code: str
+    state: str
+
+
+class ConnectLinkedInRequest(BaseModel):
     code: str
     state: str
 
@@ -176,13 +182,83 @@ def connect_twitter(
     return {"platform": "twitter", "name": f"@{me['username']}"}
 
 
+# ─── LinkedIn ─────────────────────────────────────────────
+@router.get("/linkedin/auth-url")
+def linkedin_auth_url(user: dict = Depends(get_current_user)):
+    """Get LinkedIn OAuth URL to start connecting a personal profile."""
+    if not linkedin_publisher.is_configured():
+        raise HTTPException(503, "LinkedIn is not configured on the server yet")
+    state = linkedin_publisher.make_state(user["id"])
+    return {"url": linkedin_publisher.get_oauth_url(state), "state": state}
+
+
+@router.get("/linkedin/callback", response_class=HTMLResponse)
+def linkedin_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    """OAuth redirect target from LinkedIn — forwards code/state back to the mobile app."""
+    params = urlencode({
+        "provider": "linkedin", "code": code, "state": state,
+        "error": error_description or error,
+    })
+    deep_link = f"com.socialmarketing.app://social-callback?{params}"
+    safe_link = html.escape(deep_link, quote=True)
+    return HTMLResponse(f"""<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Returning to PostKit…</title></head>
+  <body style="background:#131314;color:#E3E3E3;font-family:sans-serif;text-align:center;padding:48px;">
+    <h2>Connecting your account…</h2>
+    <p>Tap below to return to PostKit and finish connecting your account.</p>
+    <a href="{safe_link}" style="display:inline-block;margin-top:16px;padding:12px 24px;background:#6C8EEF;color:#0A1429;border-radius:12px;text-decoration:none;font-weight:700;">Return to PostKit</a>
+    <script>
+      history.replaceState(null, "", window.location.pathname);
+      window.location.replace({deep_link!r});
+    </script>
+  </body>
+</html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@router.post("/linkedin/connect")
+def connect_linkedin(
+    data: ConnectLinkedInRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Exchange LinkedIn OAuth code and save the connected profile."""
+    if not linkedin_publisher.verify_state(data.state, user["id"]):
+        raise HTTPException(400, "LinkedIn connection failed: invalid or expired state, please try again")
+    try:
+        tokens = linkedin_publisher.exchange_code_for_token(data.code)
+        me = linkedin_publisher.get_me(tokens["access_token"])
+    except Exception as e:
+        raise HTTPException(400, f"LinkedIn connection failed: {e}")
+
+    # LinkedIn access tokens last ~60 days; standard apps get no refresh token.
+    expires_in = int(tokens.get("expires_in") or 5184000)
+    db.execute(
+        text("""
+            INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, refresh_token, token_expires_at, status)
+            VALUES (:uid, 'linkedin', :name, :pid, :token, :refresh, NOW() + :expires * INTERVAL '1 second', 'connected')
+            ON CONFLICT (user_id, platform, platform_user_id)
+            DO UPDATE SET access_token = :token, refresh_token = :refresh, token_expires_at = NOW() + :expires * INTERVAL '1 second',
+                          account_name = :name, status = 'connected'
+        """),
+        {
+            "uid": user["id"], "name": me["name"], "pid": me["id"],
+            "token": tokens["access_token"], "refresh": tokens.get("refresh_token", ""),
+            "expires": expires_in,
+        },
+    )
+    db.commit()
+    return {"platform": "linkedin", "name": me["name"]}
+
+
 # ─── Common ───────────────────────────────────────────────
 @router.get("/accounts")
 def list_accounts(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """List all connected social accounts."""
     rows = db.execute(
         text("""
-            SELECT id, platform, account_name, status, connected_at
+            SELECT id, platform, account_name, status, connected_at,
+                   (token_expires_at IS NOT NULL AND token_expires_at < NOW()) AS is_expired
             FROM social_accounts
             WHERE user_id = :uid AND status = 'connected'
         """),

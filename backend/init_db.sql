@@ -60,7 +60,7 @@ ALTER TABLE user_templates ADD COLUMN IF NOT EXISTS preview_image TEXT;
 CREATE TABLE IF NOT EXISTS social_accounts (
     id SERIAL PRIMARY KEY,
     user_id UUID REFERENCES auth.users ON DELETE CASCADE NOT NULL,
-    platform VARCHAR(20) NOT NULL, -- 'facebook' | 'instagram' | 'tiktok' | 'twitter'
+    platform VARCHAR(20) NOT NULL, -- 'facebook' | 'instagram' | 'tiktok' | 'twitter' | 'linkedin'
     account_name TEXT,
     platform_user_id TEXT,
     access_token TEXT,

@@ -33,6 +33,13 @@ TWITTER_CLIENT_ID = os.getenv("TWITTER_CLIENT_ID", "")
 TWITTER_CLIENT_SECRET = os.getenv("TWITTER_CLIENT_SECRET", "")
 TWITTER_REDIRECT_URI = os.getenv("TWITTER_REDIRECT_URI", "")
 
+# Social Media - LinkedIn (member profile posting)
+LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
+LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
+LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()
+# LinkedIn versions its REST API by month (YYYYMM); old versions are retired after ~12 months.
+LINKEDIN_API_VERSION = os.getenv("LINKEDIN_API_VERSION", "202611").strip()
+
 # Stock Photos
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
 

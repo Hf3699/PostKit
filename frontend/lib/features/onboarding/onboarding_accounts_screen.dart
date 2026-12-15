@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../services/api_client.dart';
+import '../profile/linkedin_connect_helper.dart';
 import '../profile/meta_connect_helper.dart';
 import '../../shared/widgets/pk_button.dart';
 import '../../shared/widgets/pk_card.dart';
@@ -21,6 +22,11 @@ class _OnboardingAccountsScreenState extends State<OnboardingAccountsScreen> {
   static const _platforms = [
     {'id': 'instagram', 'name': 'Instagram', 'icon': Icons.camera_alt_rounded},
     {'id': 'facebook', 'name': 'Facebook', 'icon': Icons.facebook_rounded},
+    {
+      'id': 'linkedin',
+      'name': 'LinkedIn',
+      'icon': Icons.business_center_rounded,
+    },
     {'id': 'tiktok', 'name': 'TikTok', 'icon': Icons.music_note_rounded},
     {
       'id': 'twitter',
@@ -33,6 +39,10 @@ class _OnboardingAccountsScreenState extends State<OnboardingAccountsScreen> {
     try {
       if (platform == 'facebook' || platform == 'instagram') {
         final ok = await connectMetaAccount(context, _api);
+        if (ok && mounted) setState(() => _connected.add(platform));
+        return;
+      } else if (platform == 'linkedin') {
+        final ok = await connectLinkedInAccount(context, _api);
         if (ok && mounted) setState(() => _connected.add(platform));
         return;
       } else if (platform == 'twitter') {

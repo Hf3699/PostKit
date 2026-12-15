@@ -2,13 +2,14 @@
 import base64
 import json
 import uuid
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from auth import get_current_user, supabase
 from database import get_db
-from services import meta_publisher, twitter_publisher
+from services import meta_publisher, twitter_publisher, linkedin_publisher
 
 router = APIRouter(prefix="/api/publish", tags=["Publish"])
 
@@ -69,7 +70,7 @@ def publish_post(
 
     accounts = db.execute(
         text(f"""
-            SELECT id, platform, account_name, platform_user_id, access_token, refresh_token
+            SELECT id, platform, account_name, platform_user_id, access_token, refresh_token, token_expires_at
             FROM social_accounts
             WHERE user_id = :uid AND status = 'connected' AND id IN ({placeholders})
         """),
@@ -119,6 +120,21 @@ def publish_post(
                 post_id = twitter_publisher.post_tweet(token, trimmed)
                 results.append({
                     "platform": "twitter", "account": account["account_name"], "account_id": account["id"],
+                    "status": "posted", "post_id": post_id,
+                })
+
+            elif platform == "linkedin":
+                expires_at = account["token_expires_at"]
+                if expires_at is not None:
+                    if expires_at.tzinfo is None:
+                        expires_at = expires_at.replace(tzinfo=timezone.utc)
+                    if expires_at <= datetime.now(timezone.utc):
+                        raise ValueError("LinkedIn connection expired — reconnect it in Profile")
+                post_id = linkedin_publisher.publish_post(
+                    token, pid, data.caption, image_bytes=image_bytes,
+                )
+                results.append({
+                    "platform": "linkedin", "account": account["account_name"], "account_id": account["id"],
                     "status": "posted", "post_id": post_id,
                 })
 

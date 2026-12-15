@@ -48,6 +48,9 @@ def run_migrations() -> None:
         connection.execute(text(
             "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS metrics_access_token TEXT"
         ))
+        connection.execute(text(
+            "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ"
+        ))
 
 
 def get_db() -> Session:

@@ -346,6 +346,11 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
           'X (Twitter) trims captions to 280 characters (${_caption.length}/280).',
         );
       }
+      if (p == 'linkedin' && _caption.length > 3000) {
+        warnings.add(
+          'LinkedIn trims captions to 3,000 characters (${_caption.length}/3000).',
+        );
+      }
     }
     return warnings;
   }

@@ -11,6 +11,7 @@ import '../../shared/widgets/pk_button.dart';
 import '../../shared/widgets/pk_card.dart';
 import '../../shared/widgets/pk_floating_nav.dart';
 import '../../shared/widgets/pk_state_views.dart';
+import 'linkedin_connect_helper.dart';
 import 'meta_connect_helper.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -32,12 +33,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     'facebook' => Icons.facebook_rounded,
     'tiktok' => Icons.music_note_rounded,
     'x' || 'twitter' => Icons.alternate_email_rounded,
+    'linkedin' => Icons.business_center_rounded,
     _ => Icons.link_rounded,
   };
 
   Color _platformColor(String platform) => switch (platform.toLowerCase()) {
     'instagram' => const Color(0xFFE1306C),
     'facebook' => const Color(0xFF1877F2),
+    'linkedin' => const Color(0xFF0A66C2),
     _ => context.pkColors.textPrimary,
   };
 
@@ -67,7 +70,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showConnectSheet() {
-    final platforms = ['Instagram', 'Facebook', 'TikTok', 'X (Twitter)'];
+    final platforms = [
+      'Instagram',
+      'Facebook',
+      'LinkedIn',
+      'TikTok',
+      'X (Twitter)',
+    ];
     showPkModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -97,6 +106,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Navigator.pop(ctx);
                   if (p == 'Facebook' || p == 'Instagram') {
                     final ok = await connectMetaAccount(context, _api);
+                    if (ok) _load();
+                  } else if (p == 'LinkedIn') {
+                    final ok = await connectLinkedInAccount(context, _api);
                     if (ok) _load();
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -257,7 +269,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.link_off_rounded,
                     title: 'No accounts connected',
                     message:
-                        'Link Instagram, Facebook, TikTok, or X to publish in one click.',
+                        'Link Instagram, Facebook, LinkedIn, TikTok, or X to publish in one click.',
                     actionLabel: 'Connect account',
                     onAction: _showConnectSheet,
                   )
