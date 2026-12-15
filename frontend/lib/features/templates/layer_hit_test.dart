@@ -5,10 +5,8 @@ import 'package:flutter/widgets.dart';
 enum EditorLayerType { photo, image, text, cta, logo, shape, gradient }
 
 const defaultEditorLayerTypes = [
-  EditorLayerType.photo,
-  EditorLayerType.text,
-  EditorLayerType.text,
-  EditorLayerType.cta,
+  EditorLayerType.photo,  // Full image layer
+  EditorLayerType.text,   // One text layer on top
 ];
 
 EditorLayerType editorLayerTypeFromName(Object? value) =>
@@ -36,8 +34,10 @@ EditorToolbarKind? editorToolbarKind(EditorLayerType type) => switch (type) {
   EditorLayerType.gradient => null,
 };
 
+/// True if the layer type can be selected by tapping on the canvas.
+/// Photo is selectable as a fallback, but gradients are never selectable.
 bool isCanvasSelectable(EditorLayerType type) =>
-    type != EditorLayerType.photo && type != EditorLayerType.gradient;
+    type != EditorLayerType.gradient;
 
 Offset editorCanvasPointFromViewport(
   Offset point,

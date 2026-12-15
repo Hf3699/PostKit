@@ -91,8 +91,6 @@ void main() {
     expect(defaultEditorLayerTypes, [
       EditorLayerType.photo,
       EditorLayerType.text,
-      EditorLayerType.text,
-      EditorLayerType.cta,
     ]);
   });
 
