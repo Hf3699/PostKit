@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from config import CORS_ORIGINS, HOST, PORT
 from database import run_migrations
-from routes import design, social, publish, brand, user, assistant, inbox, templates, posts
+from routes import design, social, publish, brand, user, assistant, inbox, templates, posts, media
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -43,6 +43,7 @@ app.include_router(brand.router)
 app.include_router(inbox.router)
 app.include_router(templates.router)
 app.include_router(posts.router)
+app.include_router(media.router)
 
 
 @app.get("/")

@@ -40,6 +40,17 @@ LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()
 # LinkedIn versions its REST API by month (YYYYMM); old versions are retired after ~12 months.
 LINKEDIN_API_VERSION = os.getenv("LINKEDIN_API_VERSION", "202611").strip()
 
+# Social Media - TikTok (Content Posting API, Direct Post of photos)
+TIKTOK_CLIENT_KEY = os.getenv("TIKTOK_CLIENT_KEY", "").strip()
+TIKTOK_CLIENT_SECRET = os.getenv("TIKTOK_CLIENT_SECRET", "").strip()
+TIKTOK_REDIRECT_URI = os.getenv("TIKTOK_REDIRECT_URI", "").strip()
+# TikTok only pulls photos from a domain/URL prefix verified in the TikTok developer portal
+# (not run.app or supabase.co). Point a domain you own at this service and put it here,
+# e.g. https://postkit.pakfutball.com
+TIKTOK_MEDIA_BASE_URL = os.getenv("TIKTOK_MEDIA_BASE_URL", "").strip().rstrip("/")
+# Until TikTok approves the app (audit), every post must be private. Set to "true" after approval.
+TIKTOK_AUDITED = os.getenv("TIKTOK_AUDITED", "false").strip().lower() in ("1", "true", "yes")
+
 # Stock Photos
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
 

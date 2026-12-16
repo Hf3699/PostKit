@@ -12,6 +12,8 @@ import '../../shared/widgets/pk_card.dart';
 import '../../shared/widgets/pk_floating_nav.dart';
 import '../../shared/widgets/pk_state_views.dart';
 import 'linkedin_connect_helper.dart';
+import 'tiktok_connect_helper.dart';
+import 'x_share_helper.dart';
 import 'meta_connect_helper.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -110,10 +112,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   } else if (p == 'LinkedIn') {
                     final ok = await connectLinkedInAccount(context, _api);
                     if (ok) _load();
+                  } else if (p == 'TikTok') {
+                    final ok = await connectTikTokAccount(context, _api);
+                    if (ok) _load();
                   } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$p connection coming soon.')),
-                    );
+                    await showXInfoDialog(context);
                   }
                 },
               ),

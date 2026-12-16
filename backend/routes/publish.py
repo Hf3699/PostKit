@@ -2,14 +2,15 @@
 import base64
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from auth import get_current_user, supabase
 from database import get_db
-from services import meta_publisher, twitter_publisher, linkedin_publisher
+from config import TIKTOK_AUDITED, TIKTOK_MEDIA_BASE_URL
+from services import meta_publisher, twitter_publisher, linkedin_publisher, tiktok_publisher
 
 router = APIRouter(prefix="/api/publish", tags=["Publish"])
 
@@ -22,6 +23,56 @@ class PublishRequest(BaseModel):
     post_id: int | None = None
     image_url: str | None = None
     image_base64: str | None = None
+    platform_settings: dict = {}  # e.g. {"tiktok_privacy": "SELF_ONLY", "tiktok_commercial": false}
+
+
+def _store_tiktok_image(jpeg_bytes: bytes) -> str:
+    """Save the JPEG and return the URL on the TikTok-verified domain that TikTok will pull it from."""
+    if not TIKTOK_MEDIA_BASE_URL:
+        raise ValueError("TikTok image domain is not configured on the server")
+    if not supabase:
+        raise ValueError("Supabase Storage is not configured")
+    try:
+        buckets = supabase.storage.list_buckets()
+        if not any(getattr(b, "name", None) == STORAGE_BUCKET for b in buckets):
+            supabase.storage.create_bucket(STORAGE_BUCKET, options={"public": True})
+    except Exception:
+        pass  # bucket may already exist
+    name = uuid.uuid4().hex
+    supabase.storage.from_(STORAGE_BUCKET).upload(
+        f"tiktok/{name}.jpg", jpeg_bytes, {"content-type": "image/jpeg", "upsert": "true"},
+    )
+    return f"{TIKTOK_MEDIA_BASE_URL}/api/media/tiktok/{name}.jpg"
+
+
+def _fresh_tiktok_token(db: Session, account) -> str:
+    """TikTok access tokens last 24h. Renew when (nearly) expired and save the rotated refresh token
+    straight away — the old one stops working immediately, so it must not be lost to a later rollback."""
+    expires_at = account["access_token_expires_at"]
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at is not None and expires_at > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return account["access_token"]
+
+    tokens = tiktok_publisher.refresh_access_token(account["refresh_token"])
+    now = datetime.now(timezone.utc)
+    db.execute(
+        text("""
+            UPDATE social_accounts
+            SET access_token = :token, refresh_token = :refresh,
+                access_token_expires_at = :access_exp, token_expires_at = :refresh_exp
+            WHERE id = :id
+        """),
+        {
+            "token": tokens["access_token"],
+            "refresh": tokens.get("refresh_token") or account["refresh_token"],
+            "access_exp": now + timedelta(seconds=int(tokens.get("expires_in") or 86400)),
+            "refresh_exp": now + timedelta(seconds=int(tokens.get("refresh_expires_in") or 31536000)),
+            "id": account["id"],
+        },
+    )
+    db.commit()
+    return tokens["access_token"]
 
 
 def _upload_public_image(image_bytes: bytes, user_id: str) -> str:
@@ -70,7 +121,8 @@ def publish_post(
 
     accounts = db.execute(
         text(f"""
-            SELECT id, platform, account_name, platform_user_id, access_token, refresh_token, token_expires_at
+            SELECT id, platform, account_name, platform_user_id, access_token, refresh_token,
+                   token_expires_at, access_token_expires_at
             FROM social_accounts
             WHERE user_id = :uid AND status = 'connected' AND id IN ({placeholders})
         """),
@@ -136,6 +188,31 @@ def publish_post(
                 results.append({
                     "platform": "linkedin", "account": account["account_name"], "account_id": account["id"],
                     "status": "posted", "post_id": post_id,
+                })
+
+            elif platform == "tiktok":
+                if not image_bytes:
+                    raise ValueError("TikTok photo posts need an image")
+                settings = data.platform_settings or {}
+                token = _fresh_tiktok_token(db, account)
+                creator = tiktok_publisher.query_creator_info(token)
+                privacy = tiktok_publisher.choose_privacy(
+                    settings.get("tiktok_privacy"), creator.get("privacy_level_options") or [],
+                )
+                image_url = _store_tiktok_image(tiktok_publisher.to_jpeg(image_bytes))
+                publish_id = tiktok_publisher.publish_photo(
+                    token, data.caption, image_url, privacy,
+                    commercial=bool(settings.get("tiktok_commercial")),
+                    disable_comment=bool(creator.get("comment_disabled")),
+                )
+                message = "Sent to TikTok."
+                if privacy == "SELF_ONLY":
+                    message = "Sent to TikTok as a private post (only you can see it)."
+                    if not TIKTOK_AUDITED:
+                        message += " TikTok must approve PostKit before it can post publicly."
+                results.append({
+                    "platform": "tiktok", "account": account["account_name"], "account_id": account["id"],
+                    "status": "posted", "post_id": publish_id, "message": message,
                 })
 
         except Exception as e:

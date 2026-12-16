@@ -1,4 +1,4 @@
-"""Social account connection routes — Meta (Facebook/Instagram), X (Twitter) and LinkedIn."""
+"""Social account connection routes — Meta (Facebook/Instagram), X (Twitter), LinkedIn and TikTok."""
 import html
 import secrets
 from urllib.parse import urlencode
@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from services import meta_publisher, twitter_publisher, linkedin_publisher
+from services import meta_publisher, twitter_publisher, linkedin_publisher, tiktok_publisher
 
 router = APIRouter(prefix="/api/social", tags=["Social"])
 
@@ -37,6 +37,11 @@ class ConnectTwitterRequest(BaseModel):
 
 
 class ConnectLinkedInRequest(BaseModel):
+    code: str
+    state: str
+
+
+class ConnectTikTokRequest(BaseModel):
     code: str
     state: str
 
@@ -192,13 +197,9 @@ def linkedin_auth_url(user: dict = Depends(get_current_user)):
     return {"url": linkedin_publisher.get_oauth_url(state), "state": state}
 
 
-@router.get("/linkedin/callback", response_class=HTMLResponse)
-def linkedin_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
-    """OAuth redirect target from LinkedIn — forwards code/state back to the mobile app."""
-    params = urlencode({
-        "provider": "linkedin", "code": code, "state": state,
-        "error": error_description or error,
-    })
+def _oauth_return_page(provider: str, code: str, state: str, error: str) -> HTMLResponse:
+    """Page an OAuth provider redirects to; hands code/state back to the mobile app via deep link."""
+    params = urlencode({"provider": provider, "code": code, "state": state, "error": error})
     deep_link = f"com.socialmarketing.app://social-callback?{params}"
     safe_link = html.escape(deep_link, quote=True)
     return HTMLResponse(f"""<!doctype html>
@@ -214,6 +215,12 @@ def linkedin_callback(code: str = "", state: str = "", error: str = "", error_de
     </script>
   </body>
 </html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@router.get("/linkedin/callback", response_class=HTMLResponse)
+def linkedin_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    """OAuth redirect target from LinkedIn — forwards code/state back to the mobile app."""
+    return _oauth_return_page("linkedin", code, state, error_description or error)
 
 
 @router.post("/linkedin/connect")
@@ -249,6 +256,69 @@ def connect_linkedin(
     )
     db.commit()
     return {"platform": "linkedin", "name": me["name"]}
+
+
+# ─── TikTok ───────────────────────────────────────────────
+@router.get("/tiktok/auth-url")
+def tiktok_auth_url(user: dict = Depends(get_current_user)):
+    """Get TikTok OAuth URL to start connecting a TikTok account."""
+    if not tiktok_publisher.is_configured():
+        raise HTTPException(503, "TikTok is not configured on the server yet")
+    state = tiktok_publisher.make_state(user["id"])
+    return {"url": tiktok_publisher.get_oauth_url(state), "state": state}
+
+
+@router.get("/tiktok/callback", response_class=HTMLResponse)
+def tiktok_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    """OAuth redirect target from TikTok — forwards code/state back to the mobile app."""
+    return _oauth_return_page("tiktok", code, state, error_description or error)
+
+
+@router.post("/tiktok/connect")
+def connect_tiktok(
+    data: ConnectTikTokRequest,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Exchange TikTok OAuth code and save the connected account."""
+    if not tiktok_publisher.verify_state(data.state, user["id"]):
+        raise HTTPException(400, "TikTok connection failed: invalid or expired state, please try again")
+    try:
+        tokens = tiktok_publisher.exchange_code_for_token(data.code)
+    except Exception as e:
+        raise HTTPException(400, f"TikTok connection failed: {e}")
+    if not tiktok_publisher.has_required_scope(tokens.get("scope")):
+        raise HTTPException(
+            400, "TikTok connection failed: posting permission was not granted. Please try again and allow it."
+        )
+    open_id = tokens.get("open_id")
+    if not open_id:
+        raise HTTPException(400, "TikTok connection failed: TikTok did not return an account id")
+    name = tiktok_publisher.get_display_name(tokens["access_token"])
+
+    # access token ~24h (renewed automatically at publish time); refresh token ~1 year.
+    # token_expires_at tracks the refresh token, so Profile only shows "Expired" when a reconnect is needed.
+    db.execute(
+        text("""
+            INSERT INTO social_accounts (user_id, platform, account_name, platform_user_id, access_token, refresh_token,
+                                         token_expires_at, access_token_expires_at, status)
+            VALUES (:uid, 'tiktok', :name, :pid, :token, :refresh,
+                    NOW() + :refresh_exp * INTERVAL '1 second', NOW() + :access_exp * INTERVAL '1 second', 'connected')
+            ON CONFLICT (user_id, platform, platform_user_id)
+            DO UPDATE SET access_token = :token, refresh_token = :refresh,
+                          token_expires_at = NOW() + :refresh_exp * INTERVAL '1 second',
+                          access_token_expires_at = NOW() + :access_exp * INTERVAL '1 second',
+                          account_name = :name, status = 'connected'
+        """),
+        {
+            "uid": user["id"], "name": name, "pid": open_id,
+            "token": tokens["access_token"], "refresh": tokens.get("refresh_token", ""),
+            "refresh_exp": int(tokens.get("refresh_expires_in") or 31536000),
+            "access_exp": int(tokens.get("expires_in") or 86400),
+        },
+    )
+    db.commit()
+    return {"platform": "tiktok", "name": name}
 
 
 # ─── Common ───────────────────────────────────────────────

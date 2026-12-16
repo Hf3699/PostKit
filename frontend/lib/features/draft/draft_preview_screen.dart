@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../app/theme.dart';
 import '../../services/api_client.dart';
+import '../profile/x_share_helper.dart';
 
 class DraftPreviewScreen extends StatefulWidget {
   final Map<String, dynamic> initialDraft;
@@ -412,6 +413,10 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
           imageBase64: _activeImage != null
               ? base64Encode(_activeImage!)
               : null,
+          platformSettings: {
+            'tiktok_privacy': _tiktokPrivacy,
+            'tiktok_commercial': _tiktokCommercial,
+          },
         );
         if (mounted) {
           _showResultSheet(
@@ -459,7 +464,11 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
                   color: ok ? c.success : c.danger,
                 ),
                 title: Text('${r['platform']} • ${r['account']}'),
-                subtitle: ok ? null : Text(r['error'] ?? 'Failed'),
+                subtitle: ok
+                    ? (r['message'] == null
+                          ? null
+                          : Text(r['message'].toString()))
+                    : Text(r['error'] ?? 'Failed'),
                 trailing: ok
                     ? Text('Posted', style: TextStyle(color: c.success))
                     : TextButton(
@@ -916,6 +925,65 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
               ],
               const SizedBox(height: PkSpacing.md),
 
+              // X (Twitter): manual share, not a connected account
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(PkSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.alternate_email_rounded, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Share to X (manual)',
+                            style: context.pkText.titleSmall,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'X has no free automatic posting. PostKit opens X with your caption ready and you tap Post yourself. '
+                        'Images are not attached automatically, and PostKit cannot track likes, comments or reach for X posts.',
+                        style: context.pkText.bodySmall?.copyWith(
+                          color: c.textSecondary,
+                        ),
+                      ),
+                      if (_caption.length > 280) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'This caption is ${_caption.length} characters. X allows 280 on free accounts.',
+                          style: context.pkText.bodySmall?.copyWith(
+                            color: c.warning,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: PkSpacing.sm),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (_hasImage)
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  saveImageForX(context, _activeImage!),
+                              icon: const Icon(Icons.download_rounded),
+                              label: const Text('Save image'),
+                            ),
+                          FilledButton.icon(
+                            onPressed: () => openXCompose(context, _caption),
+                            icon: const Icon(Icons.open_in_new_rounded),
+                            label: const Text('Open X with caption'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: PkSpacing.md),
+
               // Post now / Schedule toggle
               Card(
                 child: SwitchListTile(
@@ -998,6 +1066,14 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
                                 setState(() => _tiktokPrivacy = v);
                               }
                             },
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'TikTok only allows public posts from apps it has approved. Until PostKit is approved, TikTok posts are sent as private (only you can see them).',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                            ),
                           ),
                           const SizedBox(height: 8),
                           SwitchListTile(

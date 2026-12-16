@@ -259,6 +259,7 @@ class ApiClient {
     int? postId,
     String? imageUrl,
     String? imageBase64,
+    Map<String, dynamic>? platformSettings,
   }) async {
     final resp = await _dio.post(
       '/api/publish/',
@@ -268,6 +269,7 @@ class ApiClient {
         'post_id': ?postId,
         'image_url': ?imageUrl,
         'image_base64': ?imageBase64,
+        'platform_settings': ?platformSettings,
       },
     );
     return Map<String, dynamic>.from(resp.data);
@@ -382,6 +384,22 @@ class ApiClient {
   }) async {
     final resp = await _dio.post(
       '/api/social/linkedin/connect',
+      data: {'code': code, 'state': state},
+    );
+    return Map<String, dynamic>.from(resp.data);
+  }
+
+  Future<Map<String, dynamic>> getTikTokAuthUrl() async {
+    final resp = await _dio.get('/api/social/tiktok/auth-url');
+    return Map<String, dynamic>.from(resp.data);
+  }
+
+  Future<Map<String, dynamic>> connectTikTok({
+    required String code,
+    required String state,
+  }) async {
+    final resp = await _dio.post(
+      '/api/social/tiktok/connect',
       data: {'code': code, 'state': state},
     );
     return Map<String, dynamic>.from(resp.data);

@@ -4,6 +4,8 @@ import '../../app/theme.dart';
 import '../../services/api_client.dart';
 import '../profile/linkedin_connect_helper.dart';
 import '../profile/meta_connect_helper.dart';
+import '../profile/tiktok_connect_helper.dart';
+import '../profile/x_share_helper.dart';
 import '../../shared/widgets/pk_button.dart';
 import '../../shared/widgets/pk_card.dart';
 
@@ -45,8 +47,14 @@ class _OnboardingAccountsScreenState extends State<OnboardingAccountsScreen> {
         final ok = await connectLinkedInAccount(context, _api);
         if (ok && mounted) setState(() => _connected.add(platform));
         return;
+      } else if (platform == 'tiktok') {
+        final ok = await connectTikTokAccount(context, _api);
+        if (ok && mounted) setState(() => _connected.add(platform));
+        return;
       } else if (platform == 'twitter') {
-        await _api.getTwitterAuthUrl();
+        // X has no connection: it is a manual share. Never mark it connected.
+        await showXInfoDialog(context);
+        return;
       }
       if (mounted) setState(() => _connected.add(platform));
     } catch (_) {
@@ -153,7 +161,7 @@ class _OnboardingAccountsScreenState extends State<OnboardingAccountsScreen> {
                               else
                                 TextButton(
                                   onPressed: () => _connect(id),
-                                  child: const Text('Connect'),
+                                  child: Text(id == 'twitter' ? 'How it works' : 'Connect'),
                                 ),
                             ],
                           ),

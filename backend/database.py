@@ -51,6 +51,11 @@ def run_migrations() -> None:
         connection.execute(text(
             "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ"
         ))
+        # TikTok access tokens last 24h and are renewed with the refresh token, so the
+        # access-token expiry is tracked separately (token_expires_at = refresh-token expiry).
+        connection.execute(text(
+            "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS access_token_expires_at TIMESTAMPTZ"
+        ))
 
 
 def get_db() -> Session:
