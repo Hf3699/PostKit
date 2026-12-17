@@ -37,6 +37,7 @@ TOKEN_URL = f"{API_BASE}/v2/oauth/token/"
 USERINFO_URL = f"{API_BASE}/v2/user/info/"
 CREATOR_INFO_URL = f"{API_BASE}/v2/post/publish/creator_info/query/"
 PHOTO_INIT_URL = f"{API_BASE}/v2/post/publish/content/init/"
+STATUS_URL = f"{API_BASE}/v2/post/publish/status/fetch/"
 
 SCOPES = "user.info.basic,video.publish"
 REQUIRED_SCOPE = "video.publish"
@@ -194,11 +195,24 @@ def query_creator_info(access_token: str) -> dict:
     return resp.json().get("data") or {}
 
 
-def choose_privacy(requested: str | None, options: list[str], audited: bool | None = None) -> str:
-    """Pick the privacy level to send. Unaudited apps can only post SELF_ONLY."""
+def choose_privacy(requested: str | None, options: list[str], audited: bool | None = None,
+                   branded: bool = False) -> str:
+    """Validate the privacy level the user picked. There is no default: TikTok requires an explicit choice.
+
+    Unaudited apps can only post SELF_ONLY, so that is what gets sent (the caller tells the user).
+    Branded content can never be private.
+    """
     audited = TIKTOK_AUDITED if audited is None else audited
-    wanted = requested if requested in PRIVACY_LEVELS else "SELF_ONLY"
+    if requested not in PRIVACY_LEVELS:
+        raise ValueError("Choose who can see this TikTok post")
+    if branded and requested == "SELF_ONLY":
+        raise ValueError("Branded content visibility cannot be set to private.")
+    wanted = requested
     if not audited:
+        if branded:
+            raise ValueError(
+                "Branded content cannot be private, and TikTok must approve PostKit before it can post publicly."
+            )
         wanted = "SELF_ONLY"
     if options and wanted not in options:
         allowed = ", ".join(options)
@@ -228,7 +242,7 @@ def to_jpeg(image_bytes: bytes) -> bytes:
 
 
 def publish_photo(access_token: str, caption: str, image_url: str, privacy_level: str,
-                  commercial: bool = False, disable_comment: bool = False) -> str:
+                  commercial: bool = False, disable_comment: bool = False, branded: bool = False) -> str:
     """Start a Direct Post photo upload. Returns TikTok's publish_id (processing finishes async)."""
     caption = (caption or "").strip()
     first_line = caption.splitlines()[0].strip() if caption else ""
@@ -237,8 +251,8 @@ def publish_photo(access_token: str, caption: str, image_url: str, privacy_level
         "privacy_level": privacy_level,
         "disable_comment": bool(disable_comment),
         "auto_add_music": True,
-        "brand_content_toggle": False,
-        "brand_organic_toggle": bool(commercial),
+        "brand_content_toggle": bool(branded),   # "Branded content" (paid partnership)
+        "brand_organic_toggle": bool(commercial),  # "Your brand" (promotional content)
     }
     if first_line:
         post_info["title"] = first_line[:MAX_TITLE_CHARS]
@@ -269,3 +283,20 @@ def publish_photo(access_token: str, caption: str, image_url: str, privacy_level
     if not publish_id:
         raise ValueError("TikTok did not return a publish ID")
     return str(publish_id)
+
+
+def fetch_publish_status(access_token: str, publish_id: str) -> dict:
+    """Ask TikTok how a post is going: PROCESSING_*, PUBLISH_COMPLETE, FAILED (with fail_reason)."""
+    resp = requests.post(
+        STATUS_URL,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+        },
+        json={"publish_id": publish_id},
+        timeout=30,
+    )
+    code, message = _api_error(resp)
+    _raise_for_error(code, message)
+    data = resp.json().get("data") or {}
+    return {"status": data.get("status") or "PROCESSING_DOWNLOAD", "fail_reason": data.get("fail_reason")}

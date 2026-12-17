@@ -4,12 +4,12 @@ AI-powered social media marketing: caption generation, template images,
 multi-platform publishing, inbox comments, scheduling & daily AI quota.
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from config import CORS_ORIGINS, HOST, PORT
 from database import run_migrations
-from routes import design, social, publish, brand, user, assistant, inbox, templates, posts, media
+from routes import design, social, publish, brand, user, assistant, inbox, templates, posts, media, legal
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -44,10 +44,14 @@ app.include_router(inbox.router)
 app.include_router(templates.router)
 app.include_router(posts.router)
 app.include_router(media.router)
+app.include_router(legal.router)
 
 
 @app.get("/")
-def root():
+def root(request: Request):
+    # Browsers (and platform app reviewers) get the public landing page; API clients keep the JSON status.
+    if "text/html" in request.headers.get("accept", ""):
+        return legal.landing_page()
     return {"status": "ok", "app": "Social Marketing API", "version": "1.1.0"}
 
 

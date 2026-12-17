@@ -61,3 +61,6 @@ FONT_DIR = os.getenv("FONT_DIR", "/usr/share/fonts/truetype/dejavu")
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8000"))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+
+# Contact address shown on the public Terms / Privacy pages (set this in Cloud Run).
+SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "").strip()

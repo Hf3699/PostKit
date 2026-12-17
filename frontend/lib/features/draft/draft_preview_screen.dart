@@ -42,8 +42,6 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
 
   bool _scheduleMode = false;
   DateTime _scheduledAt = DateTime.now().add(const Duration(hours: 2));
-  String _tiktokPrivacy = 'PUBLIC_TO_EVERYONE';
-  bool _tiktokCommercial = false;
 
   bool _tweaking = false;
   bool _posting = false;
@@ -371,6 +369,26 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
       return;
     }
 
+    final hasTikTok = _accounts.any(
+      (a) => _selectedAccountIds.contains(a['id']) && a['platform'] == 'tiktok',
+    );
+    if (hasTikTok && _scheduleMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'TikTok posts cannot be scheduled. Turn off Schedule, or deselect TikTok.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (hasTikTok && !_hasImage) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('TikTok needs an image. Add one first.')),
+      );
+      return;
+    }
+
     setState(() => _posting = true);
     try {
       // Ensure non-AI posts are persisted before scheduling/publishing
@@ -394,10 +412,6 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
           scheduledAt: _scheduledAt.toIso8601String(),
           caption: _caption,
           accountIds: _selectedAccountIds.toList(),
-          platformSettings: {
-            'tiktok_privacy': _tiktokPrivacy,
-            'tiktok_commercial': _tiktokCommercial,
-          },
         );
         if (mounted) {
           ScaffoldMessenger.of(
@@ -406,23 +420,42 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
           context.pop(true);
         }
       } else {
-        final resp = await _api.publishPost(
-          caption: _caption.isEmpty ? ' ' : _caption,
-          accountIds: _selectedAccountIds.toList(),
-          postId: _postId,
-          imageBase64: _activeImage != null
-              ? base64Encode(_activeImage!)
-              : null,
-          platformSettings: {
-            'tiktok_privacy': _tiktokPrivacy,
-            'tiktok_commercial': _tiktokCommercial,
-          },
-        );
-        if (mounted) {
-          _showResultSheet(
-            List<Map<String, dynamic>>.from(resp['results'] ?? []),
+        final selected = _accounts
+            .where((a) => _selectedAccountIds.contains(a['id']))
+            .toList();
+        final tiktok = selected.where((a) => a['platform'] == 'tiktok');
+        final otherIds = selected
+            .where((a) => a['platform'] != 'tiktok')
+            .map((a) => a['id'] as int)
+            .toList();
+        final results = <Map<String, dynamic>>[];
+
+        // TikTok posts go through TikTok's own review-and-consent screen.
+        for (final a in tiktok) {
+          if (!mounted) return;
+          final r = await context.push<List<Map<String, dynamic>>>(
+            '/tiktok-compose',
+            extra: {
+              'accountId': a['id'] as int,
+              'accountName': (a['account_name'] ?? 'TikTok').toString(),
+              'caption': _caption,
+              'imageBytes': _activeImage!,
+            },
           );
+          if (r != null) results.addAll(r);
         }
+        if (otherIds.isNotEmpty) {
+          final resp = await _api.publishPost(
+            caption: _caption.isEmpty ? ' ' : _caption,
+            accountIds: otherIds,
+            postId: _postId,
+            imageBase64: _activeImage != null
+                ? base64Encode(_activeImage!)
+                : null,
+          );
+          results.addAll(List<Map<String, dynamic>>.from(resp['results'] ?? []));
+        }
+        if (mounted && results.isNotEmpty) _showResultSheet(results);
       }
     } catch (e) {
       if (mounted) {
@@ -1024,74 +1057,6 @@ class _DraftPreviewScreenState extends State<DraftPreviewScreen> {
               ),
               const SizedBox(height: PkSpacing.xs),
 
-              // Collapsed Platform settings
-              Card(
-                child: ExpansionTile(
-                  title: const Text(
-                    'Platform settings',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                  ),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'TikTok privacy',
-                            style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            initialValue: _tiktokPrivacy,
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'PUBLIC_TO_EVERYONE',
-                                child: Text('Public'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'MUTUAL_FOLLOW_FRIENDS',
-                                child: Text('Friends'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'SELF_ONLY',
-                                child: Text('Private'),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _tiktokPrivacy = v);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'TikTok only allows public posts from apps it has approved. Until PostKit is approved, TikTok posts are sent as private (only you can see them).',
-                            style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Commercial content disclosure',
-                              style: TextStyle(fontSize: 14),
-                            ),
-                            value: _tiktokCommercial,
-                            onChanged: (v) =>
-                                setState(() => _tiktokCommercial = v),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
               const SizedBox(height: PkSpacing.lg),
             ],
           ),

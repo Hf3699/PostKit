@@ -194,20 +194,29 @@ def publish_post(
                 if not image_bytes:
                     raise ValueError("TikTok photo posts need an image")
                 settings = data.platform_settings or {}
+                # TikTok requires the user to have seen the settings screen and agreed before we send anything.
+                if settings.get("tiktok_consent") is not True:
+                    raise ValueError("Confirm the TikTok settings and consent on the TikTok screen before posting")
+                disclosure = bool(settings.get("tiktok_commercial"))
+                your_brand = disclosure and bool(settings.get("tiktok_your_brand"))
+                branded = disclosure and bool(settings.get("tiktok_branded"))
+                if disclosure and not (your_brand or branded):
+                    raise ValueError("You need to indicate if your content promotes yourself, a third party, or both.")
                 token = _fresh_tiktok_token(db, account)
                 creator = tiktok_publisher.query_creator_info(token)
                 privacy = tiktok_publisher.choose_privacy(
-                    settings.get("tiktok_privacy"), creator.get("privacy_level_options") or [],
+                    settings.get("tiktok_privacy"), creator.get("privacy_level_options") or [], branded=branded,
                 )
                 image_url = _store_tiktok_image(tiktok_publisher.to_jpeg(image_bytes))
                 publish_id = tiktok_publisher.publish_photo(
                     token, data.caption, image_url, privacy,
-                    commercial=bool(settings.get("tiktok_commercial")),
-                    disable_comment=bool(creator.get("comment_disabled")),
+                    commercial=your_brand, branded=branded,
+                    # comments are off unless the user turned them on and the creator allows them
+                    disable_comment=bool(creator.get("comment_disabled")) or settings.get("tiktok_comment") is not True,
                 )
-                message = "Sent to TikTok."
+                message = "Sent to TikTok. It may take a few minutes to process and appear on your profile."
                 if privacy == "SELF_ONLY":
-                    message = "Sent to TikTok as a private post (only you can see it)."
+                    message = "Sent to TikTok as a private post (only you can see it). It may take a few minutes to appear."
                     if not TIKTOK_AUDITED:
                         message += " TikTok must approve PostKit before it can post publicly."
                 results.append({

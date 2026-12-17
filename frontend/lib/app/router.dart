@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../features/auth/login_screen.dart';
 import '../features/brand/brand_settings_screen.dart';
 import '../features/draft/draft_preview_screen.dart';
+import '../features/draft/tiktok_composer_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/inbox/inbox_screen.dart';
 import '../features/onboarding/onboarding_accounts_screen.dart';
@@ -161,6 +163,22 @@ final routerProvider = Provider<GoRouter>((ref) {
             c,
             s,
             DraftPreviewScreen(initialDraft: extra),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/tiktok-compose',
+        pageBuilder: (c, s) {
+          final extra = s.extra as Map<String, dynamic>;
+          return _buildTransitionPage(
+            c,
+            s,
+            TikTokComposerScreen(
+              accountId: extra['accountId'] as int,
+              accountName: (extra['accountName'] ?? 'TikTok').toString(),
+              caption: (extra['caption'] ?? '').toString(),
+              imageBytes: extra['imageBytes'] as Uint8List,
+            ),
           );
         },
       ),

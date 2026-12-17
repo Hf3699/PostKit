@@ -405,6 +405,25 @@ class ApiClient {
     return Map<String, dynamic>.from(resp.data);
   }
 
+  Future<Map<String, dynamic>> getTikTokCreatorInfo(int accountId) async {
+    final resp = await _dio.get(
+      '/api/social/tiktok/creator-info',
+      queryParameters: {'account_id': accountId},
+    );
+    return Map<String, dynamic>.from(resp.data);
+  }
+
+  Future<Map<String, dynamic>> getTikTokPublishStatus({
+    required int accountId,
+    required String publishId,
+  }) async {
+    final resp = await _dio.get(
+      '/api/social/tiktok/status',
+      queryParameters: {'account_id': accountId, 'publish_id': publishId},
+    );
+    return Map<String, dynamic>.from(resp.data);
+  }
+
   Future<void> disconnectAccount(int accountId) async {
     await _dio.delete('/api/social/accounts/$accountId');
   }

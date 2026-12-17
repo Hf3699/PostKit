@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from auth import get_current_user
+from config import TIKTOK_AUDITED
 from database import get_db
 from services import meta_publisher, twitter_publisher, linkedin_publisher, tiktok_publisher
 
@@ -319,6 +320,64 @@ def connect_tiktok(
     )
     db.commit()
     return {"platform": "tiktok", "name": name}
+
+
+def _tiktok_account(db: Session, user: dict, account_id: int):
+    row = db.execute(
+        text("""
+            SELECT id, account_name, access_token, refresh_token, access_token_expires_at
+            FROM social_accounts
+            WHERE id = :id AND user_id = :uid AND platform = 'tiktok' AND status = 'connected'
+        """),
+        {"id": account_id, "uid": user["id"]},
+    ).mappings().first()
+    if not row:
+        raise HTTPException(404, "TikTok account not found")
+    return row
+
+
+@router.get("/tiktok/creator-info")
+def tiktok_creator_info(
+    account_id: int,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """What the TikTok composer needs: the creator's nickname, allowed privacy levels and locked-off interactions."""
+    from routes.publish import _fresh_tiktok_token  # local import: publish already imports this module's services
+
+    account = _tiktok_account(db, user, account_id)
+    try:
+        token = _fresh_tiktok_token(db, account)
+        info = tiktok_publisher.query_creator_info(token)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    return {
+        "nickname": info.get("creator_nickname") or account["account_name"],
+        "username": info.get("creator_username"),
+        "privacy_level_options": info.get("privacy_level_options") or [],
+        "comment_disabled": bool(info.get("comment_disabled")),
+        "duet_disabled": bool(info.get("duet_disabled")),
+        "stitch_disabled": bool(info.get("stitch_disabled")),
+        "audited": TIKTOK_AUDITED,
+    }
+
+
+@router.get("/tiktok/status")
+def tiktok_publish_status(
+    account_id: int,
+    publish_id: str,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Processing status of a TikTok post, so the app can show it finishing."""
+    from routes.publish import _fresh_tiktok_token
+
+    account = _tiktok_account(db, user, account_id)
+    try:
+        token = _fresh_tiktok_token(db, account)
+        return tiktok_publisher.fetch_publish_status(token, publish_id)
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 # ─── Common ───────────────────────────────────────────────
